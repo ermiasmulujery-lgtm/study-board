@@ -35,12 +35,26 @@ canvas{position:absolute;left:0;top:0;width:100%;height:100%}
 dialog{border:1px solid var(--line);border-radius:14px;padding:16px;max-width:300px;color:var(--ink)}
 dialog::backdrop{background:#0006}
 dialog p{margin:0 0 14px;font-size:14px}
+body.dark{--bg:#0f141c;--panel:#171e29;--ink:#e8edf5;--line:#2d3748;--accent:#7aa2ff;--mute:#9aa6b8;color-scheme:dark}
+body.dark #stage{background-image:radial-gradient(#2b3545 1px,transparent 1px)}
+body.dark button.active{background:#24365f;border-color:#4d6fb8;color:#dbe6ff}
+body.dark #editor,body.dark #hint{background-color:#171e29f2}
+body.dark dialog{background:var(--panel)}
+body.dark .sw,body.dark #color{border-color:var(--panel);background-color:var(--panel)}
+body.dark .sw[data-c="#182230"]{background:#e8edf5!important}
+#float{display:none;position:absolute;z-index:4;bottom:12px;left:8px;right:8px;margin:auto;width:fit-content;gap:5px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+header button{padding:8px 7px}
+header .row{gap:4px}
+body.full header,body.full #toolbar{display:none}
+body.full #float{display:flex}
 </style>
 </head>
 <body>
 <header>
   <div class="brand">∞ Board <small id="status">Ready</small></div>
   <div class="row">
+    <button id="theme" title="Dark mode" aria-label="Dark mode">🌙</button>
+    <button id="full" title="Full screen" aria-label="Full screen">⛶</button>
     <button id="clear">Clear</button>
     <button id="open" title="Open a backup file">Open</button>
     <button id="backup" title="Save an editable backup file">Backup</button>
@@ -51,6 +65,13 @@ dialog p{margin:0 0 14px;font-size:14px}
   <canvas id="board" aria-label="Drawing board"></canvas>
   <textarea id="editor" wrap="off" spellcheck="false" aria-label="Note text"></textarea>
   <div id="hint">One finger draws · Two fingers move and zoom · T adds or edits notes</div>
+  <div id="float">
+    <button data-tool="pen" class="active" aria-label="Pen">✎</button>
+    <button data-tool="eraser" aria-label="Eraser">⌫</button>
+    <button data-tool="move" aria-label="Move">✋</button>
+    <button id="floatUndo" aria-label="Undo">↶</button>
+    <button id="exitFull">✕ Exit</button>
+  </div>
 </div>
 <div id="toolbar">
   <div class="row" id="tools">
@@ -87,6 +108,8 @@ const $=id=>document.getElementById(id);
 const stage=$('stage'),cv=$('board'),ctx=cv.getContext('2d'),editor=$('editor'),color=$('color'),size=$('size');
 const KEY='infinite-study-board';
 let items=[],undo=[],redo=[],view={s:1,x:0,y:0},tool='pen';
+let dark=false;
+const shown=c=>dark&&c==='#182230'?'#e8edf5':c;
 let pointers=new Map(),act=null,pinch=null,locked=false,editing=null,W=0,H=0,queued=false;
 
 /* ---------- drawing ---------- */
@@ -99,7 +122,7 @@ function noteBox(n){
 function paintStroke(c,it){
   c.save();
   c.lineCap=c.lineJoin='round';
-  c.lineWidth=it.w;c.strokeStyle=it.color;c.fillStyle=it.color;
+  c.lineWidth=it.w;c.strokeStyle=c.fillStyle=c===ctx?shown(it.color):it.color;
   if(it.type==='eraser')c.globalCompositeOperation='destination-out';
   if(it.type==='marker')c.globalAlpha=.32;
   const p=it.p;
@@ -113,7 +136,7 @@ function paint(c,list){
   for(const it of list)if(it.type!=='note')paintStroke(c,it);
   c.textBaseline='top';
   for(const n of list)if(n.type==='note'&&n!==editing?.old){
-    c.font=`${n.size}px system-ui`;c.fillStyle=n.color;
+    c.font=`${n.size}px system-ui`;c.fillStyle=c===ctx?shown(n.color):n.color;
     n.text.split('\n').forEach((l,i)=>c.fillText(l,n.x,n.y+i*n.size*1.35+n.size*.17));
   }
 }
@@ -210,7 +233,7 @@ function openEditor(p){
 function placeEditor(){
   if(!editing)return;
   const b=noteBox({x:editing.x,y:editing.y,size:editing.size,text:editor.value}),fs=editing.size*view.s;
-  Object.assign(editor.style,{left:editing.x*view.s+view.x+'px',top:editing.y*view.s+view.y+'px',fontSize:fs+'px',color:editing.color,width:b.w*view.s+fs+'px',height:b.h*view.s+'px'});
+  Object.assign(editor.style,{left:editing.x*view.s+view.x+'px',top:editing.y*view.s+view.y+'px',fontSize:fs+'px',color:shown(editing.color),width:b.w*view.s+fs+'px',height:b.h*view.s+'px'});
 }
 function commit(){
   if(!editing)return;
@@ -335,6 +358,22 @@ function ask(text){
   });
 }
 $('clear').onclick=async()=>{commit();if(items.length&&await ask('Clear the whole board? You can undo this.'))change([])};
+
+/* ---------- theme and full screen ---------- */
+function setDark(on){
+  dark=on;document.body.classList.toggle('dark',on);
+  $('theme').textContent=on?'☀️':'🌙';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',on?'#171e29':'#ffffff');
+  render();
+}
+let savedTheme=null;try{savedTheme=localStorage.getItem(KEY+'-theme')}catch(e){}
+setDark(savedTheme?savedTheme==='dark':matchMedia('(prefers-color-scheme: dark)').matches);
+$('theme').onclick=()=>{setDark(!dark);try{localStorage.setItem(KEY+'-theme',dark?'dark':'light')}catch(e){}};
+function setFull(on){commit();document.body.classList.toggle('full',on);if(on)$('hint').hidden=true}
+$('full').onclick=()=>{setFull(true);document.documentElement.requestFullscreen?.({navigationUI:'hide'}).catch(()=>{})};
+$('exitFull').onclick=()=>{setFull(false);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)setFull(false)});
+$('floatUndo').onclick=()=>step(undo,redo);
 
 /* ---------- files ---------- */
 let downloads;
