@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Infinite Study Board</title>
+<meta name="claude:search" content="An endless touch whiteboard for study notes. Draw, highlight, add shapes and typed notes, pan and pinch to zoom, and export a picture. It looks like a dotted paper canvas with a bottom toolbar.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#ffffff">
+<style>
+:root{--bg:#fbfcfe;--panel:#fff;--ink:#182230;--line:#dce2eb;--accent:#2864dc;--mute:#667085}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--panel);color:var(--ink)}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none}
+header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.brand{font-weight:750;font-size:14px;white-space:nowrap}
+.brand small{display:block;font-size:10px;font-weight:500;color:var(--mute)}
+.row{display:flex;gap:5px;align-items:center}
+button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:8px 9px;font:600 13px system-ui;cursor:pointer;touch-action:manipulation}
+button.active{background:#eaf0ff;border-color:#9bb7fa;color:#1749b2}
+button:disabled{opacity:.35}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--bg) radial-gradient(#d5dce7 1px,transparent 1px);touch-action:none;-webkit-touch-callout:none}
+canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+#editor{position:absolute;display:none;z-index:3;min-width:120px;padding:0;margin:0;border:0;outline:2px dashed #9bb7fa;outline-offset:4px;background:#fffffff2;color:var(--ink);resize:none;overflow:hidden;white-space:pre;font-family:system-ui;line-height:1.35;-webkit-user-select:text;user-select:text}
+#hint{position:absolute;top:10px;left:10px;right:10px;margin:auto;width:fit-content;background:#ffffffe6;border:1px solid var(--line);border-radius:14px;padding:6px 11px;font-size:11px;color:var(--mute);text-align:center;pointer-events:none}
+#toolbar{border-top:1px solid var(--line);padding:7px 6px;display:flex;flex-direction:column;gap:7px}
+#toolbar .row{justify-content:center;flex-wrap:wrap}
+.sw{width:28px;height:28px;border-radius:50%;padding:0;border:2px solid #fff;box-shadow:0 0 0 1px var(--line)}
+.sw.active{box-shadow:0 0 0 3px var(--accent)}
+#color{width:32px;height:32px;padding:1px;border:1px solid var(--line);border-radius:8px;background:#fff}
+#size{width:90px}
+#zoom{min-width:58px}
+dialog{border:1px solid var(--line);border-radius:14px;padding:16px;max-width:300px;color:var(--ink)}
+dialog::backdrop{background:#0006}
+dialog p{margin:0 0 14px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">∞ Board <small id="status">Ready</small></div>
+  <div class="row">
+    <button id="clear">Clear</button>
+    <button id="open" title="Open a backup file">Open</button>
+    <button id="backup" title="Save an editable backup file">Backup</button>
+    <button id="png">PNG</button>
+  </div>
+</header>
+<div id="stage">
+  <canvas id="board" aria-label="Drawing board"></canvas>
+  <textarea id="editor" wrap="off" spellcheck="false" aria-label="Note text"></textarea>
+  <div id="hint">One finger draws · Two fingers move and zoom · T adds or edits notes</div>
+</div>
+<div id="toolbar">
+  <div class="row" id="tools">
+    <button data-tool="pen" class="active">✎ Pen</button>
+    <button data-tool="marker">🖍 Mark</button>
+    <button data-tool="line">╱ Line</button>
+    <button data-tool="rect">▭ Box</button>
+    <button data-tool="eraser">⌫ Erase</button>
+    <button data-tool="text">T Text</button>
+    <button data-tool="move">✋ Move</button>
+  </div>
+  <div class="row" id="colors">
+    <button class="sw active" data-c="#182230" style="background:#182230" aria-label="Black"></button>
+    <button class="sw" data-c="#d92d20" style="background:#d92d20" aria-label="Red"></button>
+    <button class="sw" data-c="#2864dc" style="background:#2864dc" aria-label="Blue"></button>
+    <button class="sw" data-c="#079455" style="background:#079455" aria-label="Green"></button>
+    <input id="color" type="color" value="#182230" aria-label="Custom color">
+    <input id="size" type="range" min="1" max="24" value="4" aria-label="Size">
+  </div>
+  <div class="row">
+    <button id="undo">↶ Undo</button>
+    <button id="redo">↷ Redo</button>
+    <button id="zoomOut" aria-label="Zoom out">−</button>
+    <button id="zoom" title="Reset zoom">100%</button>
+    <button id="zoomIn" aria-label="Zoom in">+</button>
+    <button id="home" title="Fit everything">⌂ Fit</button>
+  </div>
+</div>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<dialog id="dlg"><p id="msg"></p><div class="row" style="justify-content:flex-end"><button id="no">Cancel</button><button id="yes" class="active">OK</button></div></dialog>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const stage=$('stage'),cv=$('board'),ctx=cv.getContext('2d'),editor=$('editor'),color=$('color'),size=$('size');
+const KEY='infinite-study-board';
+let items=[],undo=[],redo=[],view={s:1,x:0,y:0},tool='pen';
+let pointers=new Map(),act=null,pinch=null,locked=false,editing=null,W=0,H=0,queued=false;
+
+/* ---------- drawing ---------- */
+const measure=document.createElement('canvas').getContext('2d');
+function noteBox(n){
+  measure.font=`${n.size}px system-ui`;
+  const lines=n.text.split('\n');
+  return {x:n.x,y:n.y,w:Math.max(...lines.map(l=>measure.measureText(l).width),20),h:lines.length*n.size*1.35};
+}
+function paintStroke(c,it){
+  c.save();
+  c.lineCap=c.lineJoin='round';
+  c.lineWidth=it.w;c.strokeStyle=it.color;c.fillStyle=it.color;
+  if(it.type==='eraser')c.globalCompositeOperation='destination-out';
+  if(it.type==='marker')c.globalAlpha=.32;
+  const p=it.p;
+  c.beginPath();
+  if(it.type==='rect')c.rect(p[0],p[1],p[2]-p[0],p[3]-p[1]);
+  else if(p.length===2){c.arc(p[0],p[1],it.w/2,0,7);c.fill();c.restore();return}
+  else{c.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1])}
+  c.stroke();c.restore();
+}
+function paint(c,list){
+  for(const it of list)if(it.type!=='note')paintStroke(c,it);
+  c.textBaseline='top';
+  for(const n of list)if(n.type==='note'&&n!==editing?.old){
+    c.font=`${n.size}px system-ui`;c.fillStyle=n.color;
+    n.text.split('\n').forEach((l,i)=>c.fillText(l,n.x,n.y+i*n.size*1.35+n.size*.17));
+  }
+}
+function render(){
+  if(queued)return;queued=true;
+  requestAnimationFrame(()=>{
+    queued=false;
+    const d=devicePixelRatio||1;
+    ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);
+    ctx.setTransform(d*view.s,0,0,d*view.s,d*view.x,d*view.y);
+    paint(ctx,act?.item?[...items,act.item]:items);
+    let g=22*view.s;while(g<14)g*=2;
+    stage.style.backgroundSize=`${g}px ${g}px`;
+    stage.style.backgroundPosition=`${view.x}px ${view.y}px`;
+    $('zoom').textContent=Math.round(view.s*100)+'%';
+    $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
+    placeEditor();
+  });
+}
+function resize(){
+  const r=stage.getBoundingClientRect(),d=devicePixelRatio||1;
+  if(W){view.x+=(r.width-W)/2}
+  W=r.width;H=r.height;
+  cv.width=Math.round(W*d);cv.height=Math.round(H*d);
+  render();
+}
+
+/* ---------- history and saving ---------- */
+let db=null,saveTimer=0;
+function change(next){undo.push(items);if(undo.length>200)undo.shift();redo=[];items=next;$('hint').hidden=true;save();render()}
+const data=()=>({app:KEY,version:1,items,view});
+function save(){$('status').textContent='Saving…';clearTimeout(saveTimer);saveTimer=setTimeout(flush,350)}
+function flush(){
+  clearTimeout(saveTimer);
+  const d=data(),ok=()=>$('status').textContent='Saved on this device';
+  const fallback=()=>{try{localStorage.setItem(KEY,JSON.stringify(d));ok()}catch(e){$('status').textContent='Not saved: use Backup'}};
+  if(!db)return fallback();
+  try{const t=db.transaction('b','readwrite');t.objectStore('b').put(d,KEY);t.oncomplete=ok;t.onerror=t.onabort=fallback}catch(e){fallback()}
+}
+function valid(d){
+  const num=Number.isFinite;
+  return d&&d.app===KEY&&Array.isArray(d.items)&&d.items.every(i=>i&&(i.type==='note'
+    ?typeof i.text==='string'&&num(i.x)&&num(i.y)&&num(i.size)&&i.size>0
+    :['pen','marker','line','rect','eraser'].includes(i.type)&&num(i.w)&&Array.isArray(i.p)&&i.p.length>1&&i.p.every(num)));
+}
+async function load(){
+  let d=null;
+  try{
+    db=await new Promise((res,rej)=>{const q=indexedDB.open(KEY,1);q.onupgradeneeded=()=>q.result.createObjectStore('b');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);setTimeout(rej,1500)});
+    d=await new Promise((res,rej)=>{const q=db.transaction('b').objectStore('b').get(KEY);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});
+  }catch(e){db=null}
+  try{if(!d)d=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  if(valid(d)&&!items.length){
+    items=d.items;
+    if(d.view&&d.view.s>0)view=d.view;
+    $('hint').hidden=!!items.length;
+  }
+  render();
+}
+
+/* ---------- view ---------- */
+const local=e=>{const r=stage.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+const world=p=>({x:(p.x-view.x)/view.s,y:(p.y-view.y)/view.s});
+const clamp=s=>Math.min(5,Math.max(.1,s));
+function zoomAt(s,x=W/2,y=H/2){const w=world({x,y});view.s=clamp(s);view.x=x-w.x*view.s;view.y=y-w.y*view.s;render();save()}
+function bounds(list){
+  let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;
+  for(const it of list){
+    if(it.type==='eraser')continue;
+    if(it.type==='note'){const n=noteBox(it);a=Math.min(a,n.x);b=Math.min(b,n.y);c=Math.max(c,n.x+n.w);d=Math.max(d,n.y+n.h);continue}
+    for(let i=0;i<it.p.length;i+=2){const x=it.p[i],y=it.p[i+1],m=it.w/2;a=Math.min(a,x-m);b=Math.min(b,y-m);c=Math.max(c,x+m);d=Math.max(d,y+m)}
+  }
+  return a<=c?{x:a,y:b,w:c-a,h:d-b}:null;
+}
+function fit(){
+  const b=bounds(items);
+  if(!b)view={s:1,x:0,y:0};
+  else{const s=clamp(Math.min((W-40)/b.w,(H-40)/b.h,1.5));view={s,x:W/2-(b.x+b.w/2)*s,y:H/2-(b.y+b.h/2)*s}}
+  render();save();
+}
+
+/* ---------- notes ---------- */
+const noteAt=p=>[...items].reverse().find(n=>{if(n.type!=='note')return false;const b=noteBox(n),m=8/view.s;return p.x>=b.x-m&&p.x<=b.x+b.w+m&&p.y>=b.y-m&&p.y<=b.y+b.h+m});
+function openEditor(p){
+  const old=noteAt(p);
+  editing=old?{old,x:old.x,y:old.y,size:old.size,color:old.color}:{old:null,x:p.x,y:p.y,size:18/view.s,color:color.value};
+  /* keep the box in the top part so the phone keyboard does not cover it */
+  const sy=editing.y*view.s+view.y,sx=editing.x*view.s+view.x;
+  if(sy>H*.3)view.y-=sy-H*.3;
+  if(sx>W-140)view.x-=sx-(W-140);
+  editor.value=old?old.text:'';editor.style.display='block';
+  placeEditor();editor.focus({preventScroll:true});render();
+}
+function placeEditor(){
+  if(!editing)return;
+  const b=noteBox({x:editing.x,y:editing.y,size:editing.size,text:editor.value}),fs=editing.size*view.s;
+  Object.assign(editor.style,{left:editing.x*view.s+view.x+'px',top:editing.y*view.s+view.y+'px',fontSize:fs+'px',color:editing.color,width:b.w*view.s+fs+'px',height:b.h*view.s+'px'});
+}
+function commit(){
+  if(!editing)return;
+  const e=editing,text=editor.value.replace(/\s+$/,'');
+  editing=null;editor.style.display='none';editor.blur();
+  if(e.old){
+    if(text!==e.old.text)change(text?items.map(i=>i===e.old?{...i,text}:i):items.filter(i=>i!==e.old));
+  }else if(text)change([...items,{type:'note',x:e.x,y:e.y,size:e.size,color:e.color,text}]);
+  render();
+}
+editor.addEventListener('input',placeEditor);
+editor.addEventListener('blur',commit);
+editor.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){editing=null;editor.style.display='none';render()}
+  if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))commit();
+});
+
+/* ---------- pointer input ---------- */
+const two=()=>{const [a,b]=[...pointers.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  if(e.pointerType==='mouse'&&e.button>1)return;
+  /* ignore a resting palm while a stylus is drawing */
+  if(act?.pen&&e.pointerType==='touch')return;
+  if(editing){commit();if(tool!=='text')return}
+  try{cv.setPointerCapture(e.pointerId)}catch(_){}
+  const p=local(e);pointers.set(e.pointerId,p);
+  if(pointers.size===2){
+    act=null;locked=true;
+    const t=two();pinch={d:t.d,s:view.s,w:world(t)};render();return;
+  }
+  if(pointers.size>2||locked)return;
+  const w=world(p),id=e.pointerId,pen=e.pointerType==='pen';
+  if(tool==='move'||e.button===1)act={id,kind:'pan',p,x:view.x,y:view.y,note:noteAt(w),w};
+  else if(tool==='text')act={id,kind:'text',p};
+  else{
+    const width=(tool==='eraser'?Math.max(18,size.value*4):tool==='marker'?Math.max(14,size.value*3):+size.value)/view.s;
+    const shape=tool==='line'||tool==='rect';
+    act={id,pen,kind:shape?'shape':'free',item:{type:tool,color:color.value,w:width,p:shape?[w.x,w.y,w.x,w.y]:[w.x,w.y]}};
+    render();
+  }
+});
+cv.addEventListener('pointermove',e=>{
+  if(!pointers.has(e.pointerId))return;
+  const p=local(e);pointers.set(e.pointerId,p);
+  if(pinch&&pointers.size>=2){
+    const t=two();view.s=clamp(pinch.s*t.d/pinch.d);
+    view.x=t.x-pinch.w.x*view.s;view.y=t.y-pinch.w.y*view.s;render();return;
+  }
+  if(!act||act.id!==e.pointerId)return;
+  if(act.kind==='pan'){
+    const dx=p.x-act.p.x,dy=p.y-act.p.y;
+    if(act.note){
+      act.moved={...act.note,x:act.note.x+dx/view.s,y:act.note.y+dy/view.s};
+      if(!act.before)act.before=items;
+      items=act.before.map(i=>i===act.note?act.moved:i);
+    }else{view.x=act.x+dx;view.y=act.y+dy}
+  }else if(act.kind==='shape'){const w=world(p);act.item.p[2]=w.x;act.item.p[3]=w.y}
+  else if(act.kind==='free'){
+    const list=e.getCoalescedEvents?.()||[];
+    for(const c of list.length?list:[e]){const w=world(local(c));act.item.p.push(w.x,w.y)}
+  }
+  render();
+});
+function end(e){
+  if(!pointers.delete(e.pointerId))return;
+  const a=act;
+  if(a&&a.id===e.pointerId){
+    act=null;
+    if(a.item)change([...items,a.item]);
+    else if(a.kind==='pan'){
+      if(a.before){const next=items;items=a.before;change(next)}else save();
+    }else if(a.kind==='text'&&e.type==='pointerup'){
+      const p=local(e);
+      if(Math.hypot(p.x-a.p.x,p.y-a.p.y)<12)openEditor(world(p));
+    }
+  }
+  if(pointers.size<2&&pinch){pinch=null;save()}
+  if(!pointers.size)locked=false;
+  render();
+}
+cv.addEventListener('pointerup',end);
+cv.addEventListener('pointercancel',end);
+/* stops the browser from stealing focus from a newly opened note */
+cv.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault()},{passive:false});
+cv.addEventListener('mousedown',e=>e.preventDefault());
+stage.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const p=local(e);
+  if(e.ctrlKey||e.metaKey)zoomAt(view.s*Math.exp(-e.deltaY*.01),p.x,p.y);
+  else{view.x-=e.deltaX;view.y-=e.deltaY;render();save()}
+},{passive:false});
+
+/* ---------- buttons ---------- */
+function setTool(t){commit();tool=t;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t))}
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+function markColor(){document.querySelectorAll('.sw').forEach(b=>b.classList.toggle('active',b.dataset.c===color.value))}
+document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{color.value=b.dataset.c;markColor()});
+color.oninput=markColor;
+function step(from,to){commit();if(!from.length)return;to.push(items);items=from.pop();save();render()}
+$('undo').onclick=()=>step(undo,redo);
+$('redo').onclick=()=>step(redo,undo);
+$('zoomIn').onclick=()=>{commit();zoomAt(view.s*1.25)};
+$('zoomOut').onclick=()=>{commit();zoomAt(view.s/1.25)};
+$('zoom').onclick=()=>{commit();zoomAt(1)};
+$('home').onclick=()=>{commit();fit()};
+addEventListener('keydown',e=>{
+  if(editing||!(e.ctrlKey||e.metaKey))return;
+  const k=e.key.toLowerCase();
+  if(k==='z'){e.preventDefault();e.shiftKey?step(redo,undo):step(undo,redo)}
+  if(k==='y'){e.preventDefault();step(redo,undo)}
+});
+
+/* in-page dialog: browser pop-ups are blocked in some viewers */
+function ask(text){
+  return new Promise(res=>{
+    const d=$('dlg');$('msg').textContent=text;
+    const done=v=>{d.close();res(v)};
+    $('yes').onclick=()=>done(true);$('no').onclick=()=>done(false);d.oncancel=()=>res(false);
+    d.showModal();
+  });
+}
+$('clear').onclick=async()=>{commit();if(items.length&&await ask('Clear the whole board? You can undo this.'))change([])};
+
+/* ---------- files ---------- */
+let downloads;
+const ready=window.claude?.use?window.claude.use('downloads').then(d=>downloads=d):null;
+async function download(filename,blob){
+  try{
+    if(ready){await ready;if(!downloads)return ask('Saving files is not available in this view.');await downloads.save({filename,data:blob});return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  }catch(e){ask('The file was not saved.')}
+}
+$('backup').onclick=()=>{commit();download('study-board-backup.json',new Blob([JSON.stringify(data())],{type:'application/json'}))};
+$('open').onclick=()=>{commit();$('file').click()};
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());if(!valid(d))throw 0;
+    if(items.length&&!await ask('Replace the current board with this backup?'))return;
+    change(d.items);fit();
+  }catch(_){ask('That file is not a Study Board backup.')}
+};
+$('png').onclick=()=>{
+  commit();
+  const b=bounds(items);if(!b)return ask('The board is empty.');
+  const m=32,w=b.w+m*2,h=b.h+m*2,s=Math.min(2,4096/w,4096/h);
+  const ink=document.createElement('canvas'),out=document.createElement('canvas');
+  ink.width=out.width=Math.ceil(w*s);ink.height=out.height=Math.ceil(h*s);
+  const c=ink.getContext('2d');c.setTransform(s,0,0,s,(m-b.x)*s,(m-b.y)*s);paint(c,items);
+  const o=out.getContext('2d');o.fillStyle='#fff';o.fillRect(0,0,out.width,out.height);o.drawImage(ink,0,0);
+  out.toBlob(blob=>blob?download('study-board.png',blob):ask('The picture could not be made.'),'image/png');
+};
+
+addEventListener('pagehide',()=>{commit();flush()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){commit();flush()}});
+new ResizeObserver(resize).observe(stage);
+load();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+navigator.storage?.persist?.().catch(()=>{});
+})();
+</script>
+</body>
+</html>
